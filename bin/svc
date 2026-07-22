@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# ──────────────────────────────────────────────────────────────
+# svc — 서비스 버전 배포/전환 CLI (CI 가 호출하는 인터페이스)
+#
+#   svc deploy <서비스> <버전> <소스경로>  릴리스 배치 + current 전환 + 재시작
+#   svc use    <서비스> <버전>             기존 릴리스로 전환 + 재시작 (롤백)
+#   svc ls     <서비스>                    릴리스 목록 (현재 버전 표시)
+#   svc status                             전체 프로세스 상태
+#
+# 규약: /srv/<서비스>/releases/<버전>/ + current 심링크.
+#       supervisor conf 는 /etc/supervisor/conf.d/<서비스>.conf (호스트 services/).
+# ──────────────────────────────────────────────────────────────
+set -euo pipefail
+
+SRV=/srv
+CONF_DIR=/etc/supervisor/conf.d
+
+usage() {
+    sed -n '4,9p' "$0" | sed 's/^# \?//'
+    exit 1
+}
+
+# 서비스명/버전은 경로 조각으로 쓰인다 — 화이트리스트 검증으로
+# traversal(../, 절대경로)·빈 값·슬래시를 전부 차단 (rsync --delete 오발 방지)
+valid_id() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] && return 0
+    echo "svc: 잘못된 이름/버전: '$1' (영숫자로 시작, 영숫자/._- 만 허용)" >&2
+    exit 1
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+    deploy)
+        [ $# -eq 3 ] || usage
+        name=$1 ver=$2 src=$3
+        valid_id "$name"; valid_id "$ver"
+        # 서비스 conf 필수 — 없으면 supervisor 가 모르는 서비스
+        if [ ! -f "$CONF_DIR/$name.conf" ]; then
+            echo "svc: $CONF_DIR/$name.conf 없음 — services/$name.conf 를 먼저 작성" >&2
+            exit 1
+        fi
+        dest="$SRV/$name/releases/$ver"
+        mkdir -p "$dest"
+        rsync -a --delete --exclude='.git' "$src"/ "$dest"/
+        ln -sfn "releases/$ver" "$SRV/$name/current"
+        supervisorctl reread >/dev/null
+        supervisorctl update >/dev/null
+        supervisorctl restart "$name"
+        echo "svc: $name -> $ver 배포 완료"
+        ;;
+    use)
+        [ $# -eq 2 ] || usage
+        name=$1 ver=$2
+        valid_id "$name"; valid_id "$ver"
+        if [ ! -d "$SRV/$name/releases/$ver" ]; then
+            echo "svc: 릴리스 없음: $SRV/$name/releases/$ver (svc ls $name 참고)" >&2
+            exit 1
+        fi
+        ln -sfn "releases/$ver" "$SRV/$name/current"
+        supervisorctl restart "$name"
+        echo "svc: $name -> $ver 전환 완료"
+        ;;
+    ls)
+        [ $# -eq 1 ] || usage
+        name=$1
+        valid_id "$name"
+        current=$(readlink "$SRV/$name/current" 2>/dev/null | sed 's|releases/||') || true
+        for d in "$SRV/$name/releases"/*/; do
+            [ -d "$d" ] || { echo "svc: 릴리스 없음" >&2; exit 1; }
+            v=$(basename "$d")
+            [ "$v" = "${current:-}" ] && echo "* $v" || echo "  $v"
+        done
+        ;;
+    status)
+        supervisorctl status
+        ;;
+    *)
+        usage
+        ;;
+esac
