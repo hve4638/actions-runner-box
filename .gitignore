@@ -1,6 +1,8 @@
-# 시크릿 (러너 토큰 등)
+.agent-memory
+
+# secret시크릿 (러너 토큰 등)
 .env
 
 # 런타임 릴리스 (svc가 생성)
-srv/*
-!srv/.gitkeep
+vol/srv/*
+!vol/srv/.gitkeep

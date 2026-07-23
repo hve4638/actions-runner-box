@@ -1,10 +1,10 @@
 # ──────────────────────────────────────────────────────────────
-# svc-base — 범용 서비스 호스트 베이스 이미지 (템플릿 층)
+# arb-base — 범용 서비스 호스트 베이스 이미지 (템플릿 층)
 #  - supervisord(PID 1) + GitHub Actions 러너 + svc 배포 CLI
 #  - 서비스 런타임은 여기에 넣지 않는다 → 사용처 Dockerfile 에서 추가
 #
 # 빌드(템플릿 갱신 시에만):
-#   docker build -f Dockerfile.base -t svc-base:local .
+#   docker build -t arb-base:local base/
 # ──────────────────────────────────────────────────────────────
 FROM debian:bookworm-slim
 
@@ -29,7 +29,7 @@ RUN mkdir -p /opt/actions-runner \
 
 # 템플릿 구성: supervisord 설정 + 배포 CLI + entrypoint
 COPY supervisord.conf /etc/supervisor/supervisord.conf
-COPY bin/svc /usr/local/bin/svc
+COPY svc /usr/local/bin/svc
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/svc /usr/local/bin/entrypoint.sh \
  && mkdir -p /srv /etc/supervisor/conf.d

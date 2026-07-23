@@ -39,12 +39,19 @@ case "$cmd" in
             echo "svc: $CONF_DIR/$name.conf 없음 — services/$name.conf 를 먼저 작성" >&2
             exit 1
         fi
+        # 임시 디렉토리에 받은 뒤 완성본만 원자적으로 배치 — 전송 중단 시
+        # 불완전 릴리스가 남거나 실행 중인 릴리스를 제자리에서 덮지 않게
+        # (버전은 영숫자 시작이라 .tmp.* 가 실제 릴리스와 충돌할 일 없음)
         dest="$SRV/$name/releases/$ver"
-        mkdir -p "$dest"
-        rsync -a --delete --exclude='.git' "$src"/ "$dest"/
+        tmp="$SRV/$name/releases/.tmp.$ver.$$"
+        trap 'rm -rf "$tmp"' EXIT
+        mkdir -p "$tmp"
+        rsync -a --delete --exclude='.git' "$src"/ "$tmp"/
+        rm -rf "$dest"
+        mv -T "$tmp" "$dest"
         ln -sfn "releases/$ver" "$SRV/$name/current"
         supervisorctl reread >/dev/null
-        supervisorctl update >/dev/null
+        supervisorctl update "$name" >/dev/null
         supervisorctl restart "$name"
         echo "svc: $name -> $ver 배포 완료"
         ;;
